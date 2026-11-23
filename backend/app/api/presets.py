@@ -1,8 +1,10 @@
 """Model presets per environment."""
 
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import EnvironmentDependency, ProviderRegistryDependency, SessionDependency
 from app.agent.workers import list_workers
@@ -17,6 +19,8 @@ from app.api.schemas import (
     VendorOut,
     WorkerOut,
 )
+from app.api.first_run import FirstRunDependency
+from app.core.first_run import FirstRunService
 from app.core.routing import ROUTE_KINDS, preset_routes
 from app.presets.delegation import delegation_mode
 from app.presets.service import (
@@ -28,7 +32,9 @@ from app.presets.service import (
     plain_chat_preset,
     update_preset,
 )
-from app.presets.vendor import VendorState, switch_vendor, vendor_state
+from app.presets.vendor import VendorState, vendor_state
+from app.presets.vendor_follow import AUTO, connected_vendors, follow_connections, set_vendor_choice, stored_choice
+from app.providers.registry import ProviderRegistry
 from app.storage.models import ModelPreset
 
 router = APIRouter(tags=["presets"])
@@ -72,7 +78,17 @@ PresetDependency = Annotated[ModelPreset, Depends(get_preset)]
 
 
 @router.get("/environments/{environment_id}/presets", response_model=list[PresetOut])
-def read_presets(environment: EnvironmentDependency, session: SessionDependency) -> list[PresetOut]:
+async def read_presets(
+    environment: EnvironmentDependency,
+    session: SessionDependency,
+    providers: ProviderRegistryDependency,
+    first_run: FirstRunDependency,
+) -> list[PresetOut]:
+    # A read may move automatic presets: the result is derived from what is connected, so it converges whichever
+    # way a connection changed, and no other hook sees a CLI that was signed in from a terminal. Asking for sign-ins
+    # starts CLIs, so the chat's reads skip it when the presets keep a vendor of their own.
+    if stored_choice(session, environment.id) == AUTO:
+        follow_connections(session, providers, environment.id, await current_sign_ins(first_run, providers))
     plain_chat = plain_chat_preset(session, environment.id)
     return [preset_out(preset, plain_chat) for preset in list_presets(session, environment.id)]
 
@@ -129,35 +145,60 @@ def change_preset(
     return preset_out(preset, plain_chat_preset(session, preset.environment_id))
 
 
-def vendor_out(state: VendorState) -> PresetVendorOut:
+async def current_sign_ins(first_run: FirstRunService, providers: ProviderRegistry) -> frozenset[tuple[str, str]]:
+    """The subscription connections that report a sign-in, from the cache shared with the first-start wizard."""
+    return await first_run.sign_ins.signed_in(providers, time.monotonic())
+
+
+def vendor_out(state: VendorState, choice: str, connected: set[str]) -> PresetVendorOut:
     return PresetVendorOut(
         vendors=[VendorOut(name=vendor.name, label=vendor.label, models=vendor.models) for vendor in state.vendors],
         current=state.current,
+        choice=choice,
+        connected=[vendor.name for vendor in state.vendors if vendor.name in connected],
+    )
+
+
+def read_vendor_out(
+    session: Session, providers: ProviderRegistry, environment_id: int, signed_in: frozenset[tuple[str, str]]
+) -> PresetVendorOut:
+    return vendor_out(
+        vendor_state(session, providers, environment_id),
+        stored_choice(session, environment_id),
+        connected_vendors(session, providers, environment_id, signed_in),
     )
 
 
 @router.get("/environments/{environment_id}/presets/vendor", response_model=PresetVendorOut)
-def read_preset_vendor(
-    environment: EnvironmentDependency, session: SessionDependency, providers: ProviderRegistryDependency
+async def read_preset_vendor(
+    environment: EnvironmentDependency,
+    session: SessionDependency,
+    providers: ProviderRegistryDependency,
+    first_run: FirstRunDependency,
 ) -> PresetVendorOut:
-    """Which vendor the environment's presets use, and the vendors they can switch to."""
-    return vendor_out(vendor_state(session, providers, environment.id))
+    """What the environment's presets follow, which vendor they use, and the vendors that are connected."""
+    # Same convergence as reading the presets: a read of the vendor may move automatic presets.
+    signed_in = await current_sign_ins(first_run, providers)
+    follow_connections(session, providers, environment.id, signed_in)
+    return read_vendor_out(session, providers, environment.id, signed_in)
 
 
 @router.put("/environments/{environment_id}/presets/vendor", response_model=PresetVendorSwitched)
-def change_preset_vendor(
+async def change_preset_vendor(
     payload: PresetVendorSwitch,
     environment: EnvironmentDependency,
     session: SessionDependency,
     providers: ProviderRegistryDependency,
+    first_run: FirstRunDependency,
 ) -> PresetVendorSwitched:
-    """Move the presets and the utility model of the environment to the vendor's models of the same size."""
+    """Choose automatic or a vendor; a vendor moves the presets and the utility model to its models of the same size."""
+    signed_in = await current_sign_ins(first_run, providers)
     try:
-        changed = switch_vendor(session, providers, environment.id, payload.vendor)
+        changed = set_vendor_choice(session, providers, environment.id, payload.vendor, signed_in)
     except PresetError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    state = vendor_out(vendor_state(session, providers, environment.id))
-    return PresetVendorSwitched(vendors=state.vendors, current=state.current, changed=changed)
+    state = read_vendor_out(session, providers, environment.id, signed_in)
+    return PresetVendorSwitched(**state.model_dump(), changed=changed)
 
 
 @router.get("/environments/{environment_id}/workers", response_model=list[WorkerOut])

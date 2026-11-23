@@ -6,6 +6,23 @@ import { Segmented } from "../../components/workbench/Workbench";
 
 type VendorState = components["schemas"]["PresetVendorOut"];
 
+/** The stored choice that lets the presets follow what is connected. */
+const AUTOMATIC = "auto";
+
+/** The hint under the switch when no switch has just happened. */
+function vendorHint(state: VendorState): string {
+  const using = state.vendors.find((vendor) => vendor.name === state.current)?.label;
+  if (state.choice === AUTOMATIC) {
+    const now = using ? `The presets use ${using} now.` : "The presets mix vendors, so they stay as they are.";
+    // The backend picks the first connected vendor in this order.
+    const [first, ...others] = state.vendors.map((vendor) => vendor.label);
+    return `Follows what is connected: ${first} when it is connected, else ${others.join(" or ")}. ${now}`;
+  }
+  return using
+    ? "Switching moves every preset and the utility model to the other vendor's model of the same size."
+    : "The presets mix vendors; choose one to move them all.";
+}
+
 /** Which vendor the environment's presets use, and the switch that moves them all to another one. */
 function usePresetVendor(environmentId: number, onSwitched: () => Promise<void>) {
   const [state, setState] = useState<VendorState | null>(null);
@@ -39,10 +56,13 @@ function usePresetVendor(environmentId: number, onSwitched: () => Promise<void>)
         return;
       }
       setState(data);
-      const label = data.vendors.find((item) => item.name === vendor)?.label ?? vendor;
+      const vendorLabel = data.vendors.find((item) => item.name === vendor)?.label ?? vendor;
+      const label = vendor === AUTOMATIC ? "the connected vendor" : vendorLabel;
       setMessage(
         data.changed === 0
-          ? `The presets already use ${label}.`
+          ? vendor === AUTOMATIC
+            ? "The presets follow what is connected."
+            : `The presets already use ${label}.`
           : `${data.changed} ${data.changed === 1 ? "model" : "models"} moved to ${label}.`,
       );
       await onSwitched();
@@ -70,21 +90,21 @@ export default function PresetVendorSwitch({
       <fieldset className="settings-vendor-choice" disabled={busy} aria-labelledby="preset-vendor-label">
         <Segmented
           label="Default vendor of the presets"
-          value={state.current ?? ""}
+          value={state.choice}
           onChange={(vendor) => {
-            if (vendor !== state.current) void choose(vendor);
+            if (vendor !== state.choice) void choose(vendor);
           }}
-          options={state.vendors.map((vendor) => ({
-            value: vendor.name,
-            label: <span title={vendor.models.join(", ")}>{vendor.label}</span>,
-          }))}
+          options={[
+            { value: AUTOMATIC, label: <span title="Follows what is connected">Automatic</span> },
+            ...state.vendors.map((vendor) => ({
+              value: vendor.name,
+              label: <span title={vendor.models.join(", ")}>{vendor.label}</span>,
+            })),
+          ]}
         />
       </fieldset>
       <span className={failed ? "form-error" : "settings-vendor-hint"} role="status">
-        {message ??
-          (state.current
-            ? "Switching moves every preset and the utility model to the other vendor's model of the same size."
-            : "The presets mix vendors; choose one to move them all.")}
+        {message ?? vendorHint(state)}
       </span>
     </div>
   );

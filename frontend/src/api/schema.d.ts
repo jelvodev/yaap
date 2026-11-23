@@ -2729,12 +2729,12 @@ export interface paths {
         };
         /**
          * Read Preset Vendor
-         * @description Which vendor the environment's presets use, and the vendors they can switch to.
+         * @description What the environment's presets follow, which vendor they use, and the vendors that are connected.
          */
         get: operations["read_preset_vendor_api_v1_environments__environment_id__presets_vendor_get"];
         /**
          * Change Preset Vendor
-         * @description Move the presets and the utility model of the environment to the vendor's models of the same size.
+         * @description Choose automatic or a vendor; a vendor moves the presets and the utility model to its models of the same size.
          */
         put: operations["change_preset_vendor_api_v1_environments__environment_id__presets_vendor_put"];
         post?: never;
@@ -9228,6 +9228,13 @@ export interface components {
         };
         /** PresetVendorOut */
         PresetVendorOut: {
+            /**
+             * Choice
+             * @default auto
+             */
+            choice: string;
+            /** Connected */
+            connected?: string[];
             /** Current */
             current?: string | null;
             /** Vendors */
@@ -9242,6 +9249,13 @@ export interface components {
         PresetVendorSwitched: {
             /** Changed */
             changed: number;
+            /**
+             * Choice
+             * @default auto
+             */
+            choice: string;
+            /** Connected */
+            connected?: string[];
             /** Current */
             current?: string | null;
             /** Vendors */

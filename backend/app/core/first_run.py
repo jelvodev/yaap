@@ -18,14 +18,13 @@ from app.blueprint.levels import environment_layer, global_layer
 from app.core.settings import SettingDefinition, find_setting_row, resolve_setting, store_setting
 from app.credentials.store import find_credential
 from app.providers.registry import ProviderRegistry
+from app.providers.sign_in_cache import SignInCache
 from app.storage.models import Environment, Project
 
 Step = Literal["connection", "project", "backups", "starter"]
 StepState = Literal["done", "todo", "skipped"]
 STEPS: tuple[Step, ...] = get_args(Step)
 BACKUP_SCHEDULE_KEY = "backup_schedule"
-# A sign-in found is remembered; a missing one is asked again after this long, since each check starts a CLI.
-SIGN_IN_RECHECK_SECONDS = 30.0
 
 # Not in the settings registry, so Settings neither lists it nor lets it be set by hand; only this module writes it.
 FIRST_RUN_SETTING = SettingDefinition(
@@ -125,24 +124,6 @@ def has_starter(session: Session, blueprint_dir: Path) -> bool:
 
 
 @dataclass
-class SignInCache:
-    """Whether any subscription connection reports a sign-in, without starting its CLI on every status read."""
-
-    signed_in: bool = False
-    checked_at: float | None = None
-
-    async def read(self, providers: ProviderRegistry, now: float) -> bool:
-        if self.signed_in or (self.checked_at is not None and now - self.checked_at < SIGN_IN_RECHECK_SECONDS):
-            return self.signed_in
-        for spec in providers.specs:
-            if spec.signed_in is not None and await spec.signed_in():
-                self.signed_in = True
-                break
-        self.checked_at = now
-        return self.signed_in
-
-
-@dataclass
 class FirstRunService:
     """Reads the facts and the stored progress, and records the wizard's progress."""
 
@@ -150,8 +131,8 @@ class FirstRunService:
     sign_ins: SignInCache = field(default_factory=SignInCache)
 
     async def facts(self, session: Session, blueprint_dir: Path) -> FirstRunFacts:
-        connection = has_connection_key(session, self.providers) or await self.sign_ins.read(
-            self.providers, time.monotonic()
+        connection = has_connection_key(session, self.providers) or bool(
+            await self.sign_ins.signed_in(self.providers, time.monotonic())
         )
         return FirstRunFacts(
             connection=connection,

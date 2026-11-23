@@ -8,12 +8,12 @@ from app.core.first_run import (
     STEPS,
     FirstRunFacts,
     FirstRunStored,
-    SignInCache,
     first_run_status,
     parse_stored,
 )
 from app.providers.fake_provider import FakeProvider
 from app.providers.registry import ProviderRegistry, ProviderSpec
+from app.providers.sign_in_cache import SignInCache
 
 from tests.conftest import VALID_KEY
 
@@ -107,16 +107,20 @@ def subscription_registry(answers: list[bool]) -> tuple[ProviderRegistry, list[i
     return ProviderRegistry([spec], []), calls
 
 
-def test_a_subscription_sign_in_is_checked_now_and_then_and_remembered_once_found() -> None:
-    providers, calls = subscription_registry([False, True])
+def test_a_subscription_sign_in_is_checked_now_and_then_and_a_sign_out_is_noticed() -> None:
+    providers, calls = subscription_registry([False, True, False])
     cache = SignInCache()
-    assert asyncio.run(cache.read(providers, now=100.0)) is False
+    key = ("anthropic", "claude_code")
+    assert asyncio.run(cache.signed_in(providers, now=100.0)) == frozenset()
     # Within the recheck time the CLI is not started again.
-    assert asyncio.run(cache.read(providers, now=110.0)) is False
+    assert asyncio.run(cache.signed_in(providers, now=110.0)) == frozenset()
     assert len(calls) == 1
-    assert asyncio.run(cache.read(providers, now=200.0)) is True
-    assert asyncio.run(cache.read(providers, now=1000.0)) is True
+    assert asyncio.run(cache.signed_in(providers, now=200.0)) == {key}
+    # A sign-in found is trusted for a while, then asked again.
+    assert asyncio.run(cache.signed_in(providers, now=300.0)) == {key}
     assert len(calls) == 2
+    assert asyncio.run(cache.signed_in(providers, now=1000.0)) == frozenset()
+    assert len(calls) == 3
 
 
 def steps(body: dict) -> tuple[str, ...]:

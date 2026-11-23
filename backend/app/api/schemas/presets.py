@@ -48,6 +48,10 @@ class PresetVendorOut(BaseModel):
     vendors: list[VendorOut]
     # The vendor all presets use; null when they mix vendors.
     current: str | None = None
+    # What the presets follow: "auto" (the connected vendor) or the vendor chosen.
+    choice: str = "auto"
+    # The vendors with a stored key or a signed-in subscription.
+    connected: list[str] = Field(default_factory=list)
 
 
 class PresetVendorSwitch(BaseModel):

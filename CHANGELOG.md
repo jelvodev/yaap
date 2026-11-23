@@ -6,6 +6,8 @@ yourself when you update; it says "None." when there is nothing.
 
 ## Unreleased
 
+- The model presets follow what is connected. *Default vendor* in Settings has a new choice, *Automatic* (the default): with only OpenAI connected the presets use OpenAI, with Claude connected (alone or with OpenAI) they use Claude, and with nothing connected they stay as they are. Presets that mix vendors are left alone, and choosing a vendor yourself keeps the presets on it. Conversations that already started keep their model.
+
 ### Action needed
 
 None.

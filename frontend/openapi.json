@@ -11689,6 +11689,18 @@
       },
       "PresetVendorOut": {
         "properties": {
+          "choice": {
+            "default": "auto",
+            "title": "Choice",
+            "type": "string"
+          },
+          "connected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Connected",
+            "type": "array"
+          },
           "current": {
             "anyOf": [
               {
@@ -11734,6 +11746,18 @@
           "changed": {
             "title": "Changed",
             "type": "integer"
+          },
+          "choice": {
+            "default": "auto",
+            "title": "Choice",
+            "type": "string"
+          },
+          "connected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Connected",
+            "type": "array"
           },
           "current": {
             "anyOf": [
@@ -29010,7 +29034,7 @@
     },
     "/api/v1/environments/{environment_id}/presets/vendor": {
       "get": {
-        "description": "Which vendor the environment's presets use, and the vendors they can switch to.",
+        "description": "What the environment's presets follow, which vendor they use, and the vendors that are connected.",
         "operationId": "read_preset_vendor_api_v1_environments__environment_id__presets_vendor_get",
         "parameters": [
           {
@@ -29051,7 +29075,7 @@
         ]
       },
       "put": {
-        "description": "Move the presets and the utility model of the environment to the vendor's models of the same size.",
+        "description": "Choose automatic or a vendor; a vendor moves the presets and the utility model to its models of the same size.",
         "operationId": "change_preset_vendor_api_v1_environments__environment_id__presets_vendor_put",
         "parameters": [
           {
